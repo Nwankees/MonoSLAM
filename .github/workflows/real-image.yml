@@ -1,0 +1,36 @@
+name: C++ real-image smoke test
+
+on:
+  push:
+    branches: [dev/initial-baselines]
+    paths:
+      - "benchmarks/**"
+      - ".github/workflows/real-image.yml"
+  workflow_dispatch:
+
+jobs:
+  real-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install OpenCV and dataset tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopencv-dev cmake g++
+          python -m pip install "numpy<2" "scikit-image>=0.22" opencv-python-headless
+      - name: Compile C++ estimator
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+      - name: Prepare real stereo pair
+        run: python -m benchmarks.prepare_stereo
+      - name: Estimate camera pose on real images
+        run: |
+          ./build/mono_vo benchmark_images/frame_000.png benchmark_images/frame_001.png 700 700 370.5 250
+          ./build/mono_sequence benchmark_images trajectory.csv 700 700 370.5 250
+          test -s trajectory.csv
+          cat trajectory.csv
