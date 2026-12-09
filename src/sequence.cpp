@@ -3,6 +3,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -15,7 +16,7 @@
 // Every relative translation has an arbitrary unit baseline.
 // The resulting trajectory has NO metric scale and drifts over time.
 int main(int argc, char** argv) {
-    if (argc != 8) {
+    if (argc != 7) {
         std::cerr
             << "Usage: mono_sequence image_dir output.csv fx fy cx cy\n";
         return 2;
@@ -53,7 +54,8 @@ int main(int argc, char** argv) {
 
             std::string extension = entry.path().extension().string();
             std::transform(
-                extension.begin(), extension.end(), extension.begin(), ::tolower
+                extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); }
             );
 
             if (extension == ".jpg" || extension == ".jpeg" ||
