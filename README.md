@@ -38,6 +38,7 @@ All camera intrinsics shown here are examples, **not calibrated values**.
 - Essential matrix estimation with RANSAC.
 - Relative rotation and translation direction recovery.
 - Frame-by-frame relative transform composition into a CSV trajectory.
+- RANSAC-based PnP camera localization from known 3D landmarks and matched 2D observations.
 - Synthetic relative pose regression test.
 
 ## Known limitations
