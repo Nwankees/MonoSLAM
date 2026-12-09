@@ -23,3 +23,11 @@ enable_testing()
 add_executable(vo_test tests/test_vo.cpp)
 target_link_libraries(vo_test PRIVATE visual_odometry)
 add_test(NAME synthetic_pose COMMAND vo_test)
+
+add_library(pnp_localization src/pnp.cpp)
+target_include_directories(pnp_localization PUBLIC include)
+target_link_libraries(pnp_localization PUBLIC ${OpenCV_LIBS})
+
+add_executable(pnp_test tests/test_pnp.cpp)
+target_link_libraries(pnp_test PRIVATE pnp_localization)
+add_test(NAME synthetic_pnp COMMAND pnp_test)
