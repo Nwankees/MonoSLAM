@@ -1,42 +1,130 @@
 #include "visual_odometry.hpp"
+
 #include <opencv2/calib3d.hpp>
 #include <opencv2/features2d.hpp>
 #include <opencv2/imgproc.hpp>
+
 #include <stdexcept>
-PoseEstimate estimateRelativePose(const std::vector<cv::Point2f>& a,
-                                  const std::vector<cv::Point2f>& b,
-                                  const cv::Mat& K,double threshold_px) {
-    if (a.size()!=b.size()||a.size()<8)
-        throw std::invalid_argument("Need >=8 paired pixel observations");
-    if (K.rows!=3||K.cols!=3||K.type()!=CV_64F)
-        throw std::invalid_argument("K must be 3x3 CV_64F");
-    cv::Mat mask;
-    auto E=cv::findEssentialMat(a,b,K,cv::RANSAC,.999,threshold_px,mask);
-    if(E.empty())throw std::runtime_error("Essential matrix estimation failed");
-    PoseEstimate result;
-    result.correspondences=static_cast<int>(a.size());
-    result.inliers=cv::recoverPose(E,a,b,K,result.R,result.t,mask);
-    if(result.inliers<8)throw std::runtime_error("Too few pose inliers");
-    return result;
+#include <vector>
+
+
+PoseEstimate estimateRelativePose(
+    const std::vector<cv::Point2f>& firstPoints,
+    const std::vector<cv::Point2f>& secondPoints,
+    const cv::Mat& intrinsics,
+    double thresholdPixels
+) {
+    if (firstPoints.size() != secondPoints.size() || firstPoints.size() < 8) {
+        throw std::invalid_argument("At least eight paired points are required.");
+    }
+
+    if (intrinsics.rows != 3 || intrinsics.cols != 3 ||
+        intrinsics.type() != CV_64F) {
+        throw std::invalid_argument("Intrinsics must be a 3x3 CV_64F matrix.");
+    }
+
+    cv::Mat inlierMask;
+
+    const cv::Mat essential = cv::findEssentialMat(
+        firstPoints,
+        secondPoints,
+        intrinsics,
+        cv::RANSAC,
+        0.999,
+        thresholdPixels,
+        inlierMask
+    );
+
+    if (essential.empty()) {
+        throw std::runtime_error("Could not estimate the essential matrix.");
+    }
+
+    PoseEstimate estimate;
+    estimate.correspondences = static_cast<int>(firstPoints.size());
+
+    estimate.inliers = cv::recoverPose(
+        essential,
+        firstPoints,
+        secondPoints,
+        intrinsics,
+        estimate.R,
+        estimate.t,
+        inlierMask
+    );
+
+    if (estimate.inliers < 8) {
+        throw std::runtime_error("Too few inliers to recover camera pose.");
+    }
+
+    return estimate;
 }
-PoseEstimate estimateFromImages(const cv::Mat& a,const cv::Mat& b,const cv::Mat& K) {
-    if(a.empty()||b.empty())throw std::invalid_argument("Unreadable image");
-    cv::Mat g0,g1;
-    if(a.channels()==3)cv::cvtColor(a,g0,cv::COLOR_BGR2GRAY);else g0=a;
-    if(b.channels()==3)cv::cvtColor(b,g1,cv::COLOR_BGR2GRAY);else g1=b;
-    auto orb=cv::ORB::create(3500);
-    std::vector<cv::KeyPoint> k0,k1;cv::Mat d0,d1;
-    orb->detectAndCompute(g0,cv::noArray(),k0,d0);
-    orb->detectAndCompute(g1,cv::noArray(),k1,d1);
-    if(d0.empty()||d1.empty())throw std::runtime_error("Insufficient features");
+
+
+PoseEstimate estimateFromImages(
+    const cv::Mat& firstImage,
+    const cv::Mat& secondImage,
+    const cv::Mat& intrinsics
+) {
+    if (firstImage.empty() || secondImage.empty()) {
+        throw std::invalid_argument("Could not load input images.");
+    }
+
+    cv::Mat firstGray;
+    cv::Mat secondGray;
+
+    if (firstImage.channels() == 3) {
+        cv::cvtColor(firstImage, firstGray, cv::COLOR_BGR2GRAY);
+    } else {
+        firstGray = firstImage;
+    }
+
+    if (secondImage.channels() == 3) {
+        cv::cvtColor(secondImage, secondGray, cv::COLOR_BGR2GRAY);
+    } else {
+        secondGray = secondImage;
+    }
+
+    const auto detector = cv::ORB::create(3500);
+
+    std::vector<cv::KeyPoint> firstKeypoints;
+    std::vector<cv::KeyPoint> secondKeypoints;
+    cv::Mat firstDescriptors;
+    cv::Mat secondDescriptors;
+
+    detector->detectAndCompute(
+        firstGray, cv::noArray(), firstKeypoints, firstDescriptors
+    );
+    detector->detectAndCompute(
+        secondGray, cv::noArray(), secondKeypoints, secondDescriptors
+    );
+
+    if (firstDescriptors.empty() || secondDescriptors.empty()) {
+        throw std::runtime_error("Not enough ORB features to match images.");
+    }
+
     cv::BFMatcher matcher(cv::NORM_HAMMING);
-    std::vector<std::vector<cv::DMatch>> pairs;
-    matcher.knnMatch(d0,d1,pairs,2);
-    std::vector<cv::Point2f> x,y;
-    for(auto& pair:pairs)
-        if(pair.size()==2&&pair[0].distance<.75f*pair[1].distance) {
-            x.push_back(k0[pair[0].queryIdx].pt);
-            y.push_back(k1[pair[0].trainIdx].pt);
+    std::vector<std::vector<cv::DMatch>> matchCandidates;
+
+    matcher.knnMatch(firstDescriptors, secondDescriptors, matchCandidates, 2);
+
+    std::vector<cv::Point2f> firstPoints;
+    std::vector<cv::Point2f> secondPoints;
+
+    for (const auto& pair : matchCandidates) {
+        if (pair.size() != 2) {
+            continue;
         }
-    return estimateRelativePose(x,y,K);
+
+        const auto& best = pair[0];
+        const auto& alternative = pair[1];
+
+        if (best.distance >= 0.75f * alternative.distance) {
+            continue;
+        }
+
+        firstPoints.push_back(firstKeypoints[best.queryIdx].pt);
+        secondPoints.push_back(secondKeypoints[best.trainIdx].pt);
+    }
+
+    return estimateRelativePose(firstPoints, secondPoints, intrinsics);
 }
