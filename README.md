@@ -1,33 +1,58 @@
 # MonoSLAM
 
-**Status: C++ two-frame visual odometry baseline; not yet a full SLAM system.**
+C++17 visual-odometry experiments based on calibrated image correspondences.
 
-## Build and test
-Requires C++17, CMake 3.16+, and OpenCV 4 **C++ development libraries**.
+**Status:** Two-frame odometry and an experimental sequential trajectory estimator. This is **not yet full SLAM**.
+
+## Build
+
+Install CMake 3.16+, a C++17 compiler, and OpenCV 4 with its C++ headers and libraries.
 
 ```bash
 cmake -S . -B build
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
-# Linux single-config builds:
-./build/mono_vo first.jpg second.jpg 700 700 320 240
 ```
-Use measured camera intrinsics, not the example placeholder values.
 
-## Implemented
-- ORB feature matching and ratio filtering.
+## Run
+
+Estimate relative pose between two images:
+
+```bash
+./build/mono_vo frame_001.jpg frame_002.jpg 700 700 320 240
+```
+
+Process a folder of sequential, lexicographically sorted image frames:
+
+```bash
+./build/mono_sequence frames/ trajectory.csv 700 700 320 240
+```
+
+On Windows, the executables may be under `build/Release/`.
+
+All camera intrinsics shown here are examples, **not calibrated values**.
+
+## Current implementation
+
+- ORB feature detection and ratio-test matching.
 - Essential matrix estimation with RANSAC.
-- Relative rotation and translation-direction estimation from correspondences.
-- Synthetic two-view geometric consistency test.
+- Relative rotation and translation direction recovery.
+- Frame-by-frame relative transform composition into a CSV trajectory.
+- Synthetic relative pose regression test.
 
-## Not implemented
-Continuous frame tracking, map maintenance, triangulated landmark persistence, keyframes, PnP localization, bundle adjustment, loop closure and drift evaluation. Monocular translation magnitude cannot be recovered without additional scale constraints.
+## Known limitations
 
-## Verification
-Python project tests were run locally for the companion repositories. **This C++ project has not yet been compiled in the authoring environment** because OpenCV C++ headers/libraries are not installed there; run CMake/CTest on a machine with OpenCV development dependencies.
+Monocular camera motion has unknown metric translation scale. The sequence experiment assumes a unit step at each pair, which creates an arbitrary and generally inconsistent trajectory. Low-parallax scenes, moving objects and feature-poor frames can fail. There is no persistent map, relocalization, PnP, loop closure or global optimization.
+
+This code has not yet been compiled in the authoring environment because OpenCV C++ development libraries are unavailable there. Run CMake/CTest before relying on it.
 
 ## Next milestones
-Sequential tracking, triangulation and parallax checks, persistent landmarks and PnP, keyframes, pose optimization, KITTI/TUM evaluations.
 
-## Interview study
-Explain monocular scale ambiguity, essential-matrix pose decomposition, RANSAC failure modes, PnP vs essential-matrix estimation, and why two-frame VO is not SLAM.
+1. Validate with real calibrated image sequences.
+2. Implement persistent landmarks and frame-to-map tracking.
+3. Add keyframe selection, triangulation and PnP.
+4. Implement local bundle adjustment and quantitative benchmark evaluation.
+
+## Interview notes
+
+Study epipolar geometry, RANSAC, essential-matrix decomposition, monocular scale ambiguity, landmark triangulation and drift.
